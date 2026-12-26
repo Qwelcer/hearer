@@ -1,10 +1,14 @@
 import os
+import hashlib
 import queue
 import subprocess
 import sys
 import threading
 import tkinter as tk
 import traceback
+import re
+import time
+import urllib.request
 from pathlib import Path
 from tkinter import ttk
 
@@ -18,7 +22,49 @@ FFMPEG = ENVIRONMENT / "Scripts" / "ffmpeg.exe"
 SETUP_LOG = USER_DATA / "setup.log"
 APP_LOG = USER_DATA / "hearer.log"
 DEPENDENCIES = USER_DATA / "packages-v1.txt"
+MODEL_DIR = USER_DATA / ".cache" / "gigaam"
+MODEL_FILES = ("v4_rnnt.ckpt", "vad.ckpt", "v4_rnnt_e2e_tokenizer.model",
+               "v4_rnnt_raw_tokenizer.model")
+CHECKPOINT_HASHES = {"v4_rnnt.ckpt": "af1027b4fa8b306c7aa1974e4b740fe0",
+                     "vad.ckpt": "de4f63d34555b07278c7e3022e2b4b7f"}
 GIGAAM_REVISION = "323ca6982c2238f9a7dd728e769dce09e1bcb908"
+
+
+def download_update(status, label, count, total, start, initial=0):
+    elapsed = time.monotonic() - start
+    eta = (total - count) * elapsed / (count - initial) if (
+        total and count > initial and elapsed >= 2
+    ) else None
+    status((label, count, total, eta))
+
+
+def prepare_models(status):
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    for name in MODEL_FILES:
+        path = MODEL_DIR / name
+        if path.is_file() and path.stat().st_size:
+            continue
+        label = f"Скачиваем {name}"
+        status(label)
+        partial = path.with_suffix(path.suffix + ".part")
+        url = f"https://cdn.chatwm.opensmodel.sberdevices.ru/GigaAM/{name}"
+        with urllib.request.urlopen(url, timeout=60) as response, partial.open("wb") as file:
+            digest = hashlib.md5(usedforsecurity=False)
+            total = int(response.headers.get("Content-Length", 0))
+            count = 0
+            start = last = time.monotonic()
+            while chunk := response.read(256 * 1024):
+                file.write(chunk)
+                digest.update(chunk)
+                count += len(chunk)
+                if time.monotonic() - last >= .25 or count == total:
+                    download_update(status, label, count, total, start)
+                    last = time.monotonic()
+        if not count or (total and count != total):
+            raise OSError(f"Загрузка {name} не завершилась.")
+        if name in CHECKPOINT_HASHES and digest.hexdigest() != CHECKPOINT_HASHES[name]:
+            raise OSError(f"Контрольная сумма {name} не совпала.")
+        partial.replace(path)
 
 
 def application_environment():
@@ -37,17 +83,39 @@ def install_dependencies(use_cuda, status):
     env = application_environment()
     with SETUP_LOG.open("w", encoding="utf-8") as log:
         def run(executable, *args):
-            subprocess.run(
+            with subprocess.Popen(
                 [str(executable), *args], env=env, cwd=APP, stdin=subprocess.DEVNULL,
-                stdout=log, stderr=subprocess.STDOUT, check=True,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW,
-            )
+            ) as process:
+                label = "Скачиваем пакет"
+                total_before = None
+                start = time.monotonic()
+                initial = 0
+                for line in process.stdout:
+                    log.write(line)
+                    log.flush()
+                    line = line.strip()
+                    if line.startswith("Downloading "):
+                        label = "Скачиваем " + line.split()[1].split(".whl")[0]
+                        total_before = None
+                    elif line.startswith(("Installing collected packages", "Building wheel")):
+                        status("Устанавливаем скачанные пакеты…")
+                    elif match := re.fullmatch(r"Progress (\d+) of (\d+)", line):
+                        count, total = map(int, match.groups())
+                        if total != total_before:
+                            total_before, initial, start = total, count, time.monotonic()
+                        download_update(status, label, count, total, start, initial)
+                if process.wait():
+                    raise subprocess.CalledProcessError(process.returncode, process.args)
 
         status("Подготавливаем окружение Python…")
         if not PYTHON.is_file():
             run(RUNTIME, "-m", "venv", str(ENVIRONMENT))
         pip = ("-m", "pip", "--disable-pip-version-check", "--no-input", "install")
         run(PYTHON, *pip, "--upgrade", "pip")
+        pip += ("--progress-bar", "raw")
         status("Загружаем PyTorch с CUDA…" if use_cuda else "Загружаем PyTorch…")
         variant = "cu128" if use_cuda else "cpu"
         run(
@@ -89,7 +157,7 @@ class FirstRun:
         self.messages = queue.SimpleQueue()
         self.working = False
         root.title("Настройка Hearer")
-        root.geometry("480x260")
+        root.geometry("500x310")
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.close)
         frame = ttk.Frame(root, padding=22)
@@ -106,6 +174,8 @@ class FirstRun:
         self.status.pack(anchor="w", pady=(10, 4))
         self.progress = ttk.Progressbar(frame, mode="indeterminate")
         self.progress.pack(fill="x", pady=(4, 10))
+        self.details = ttk.Label(frame, text="")
+        self.details.pack(anchor="w", pady=(0, 8))
         self.install = ttk.Button(frame, text="Установить и открыть", command=self.start)
         self.install.pack(side="left")
         ttk.Button(frame, text="Журнал", command=self.open_log).pack(side="right")
@@ -124,7 +194,9 @@ class FirstRun:
 
         def work():
             try:
-                install_dependencies(use_cuda, self.messages.put)
+                if not dependencies_ready():
+                    install_dependencies(use_cuda, self.messages.put)
+                prepare_models(self.messages.put)
                 self.messages.put(None)
             except Exception:
                 try:
@@ -147,10 +219,23 @@ class FirstRun:
                 else:
                     self.root.destroy()
                     return
+            elif isinstance(message, tuple):
+                label, count, total, eta = message
+                self.status.configure(text=label)
+                if total:
+                    self.progress.stop()
+                    self.progress.configure(mode="determinate", value=min(100, count / total * 100))
+                    remaining = f" · осталось ≈ {max(1, round(eta))} с" if eta is not None else ""
+                    self.details.configure(text=f"{count/1e6:.1f} / {total/1e6:.1f} МБ{remaining}")
+                else:
+                    self.details.configure(text=f"{count/1e6:.1f} МБ · общий размер неизвестен")
             elif message.startswith("Не удалось"):
                 self.failed(message)
             else:
                 self.status.configure(text=message)
+                self.details.configure(text="")
+                self.progress.configure(mode="indeterminate")
+                self.progress.start(14)
         self.root.after(100, self.poll)
 
     def failed(self, message):
@@ -165,8 +250,12 @@ class FirstRun:
             self.root.destroy()
 
 
+def dependencies_ready():
+    return DEPENDENCIES.is_file() and PYTHON.is_file() and FFMPEG.is_file()
+
+
 if __name__ == "__main__":
-    if DEPENDENCIES.is_file() and PYTHON.is_file() and FFMPEG.is_file():
+    if dependencies_ready() and all((MODEL_DIR / name).is_file() for name in MODEL_FILES):
         launch()
     else:
         root = tk.Tk()
