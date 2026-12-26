@@ -1,0 +1,7 @@
+.venv/
+.venv-intel/
+.cache/
+__pycache__/
+results/
+/*.zip
+/PLAN.md
