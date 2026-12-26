@@ -1,8 +1,8 @@
 import sys
-from pathlib import Path
+from data_paths import MODEL_CACHE
 
 
-CACHE = Path(__file__).resolve().parent / ".cache" / "gigaam"
+CACHE = MODEL_CACHE
 
 
 class Transcriber:

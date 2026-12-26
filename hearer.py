@@ -4,10 +4,10 @@ import queue
 import tkinter as tk
 import traceback
 from datetime import datetime
-from pathlib import Path
 from time import monotonic
 from tkinter import ttk
 
+from data_paths import RESULTS
 from meeting import Meeting, format_time
 
 
@@ -100,7 +100,7 @@ class HearerWindow:
 
     def start_recording(self):
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        folder = Path(__file__).resolve().parent / "results" / f"meeting-{stamp}"
+        folder = RESULTS / f"meeting-{stamp}"
         self.meeting = Meeting(folder, self.events, system_only=self.system_only)
         self.started = monotonic()
         self.capturing = self.recognizing = True
@@ -116,7 +116,7 @@ class HearerWindow:
         self.meeting.start()
 
     def report_callback_exception(self, exception_type, error, trace):
-        logfile = Path(__file__).resolve().parent / "results" / "app-errors.log"
+        logfile = RESULTS / "app-errors.log"
         try:
             logfile.parent.mkdir(parents=True, exist_ok=True)
             with logfile.open("a", encoding="utf-8") as file:
