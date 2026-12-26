@@ -54,6 +54,13 @@ class Track:
             self.frames += count
             frames -= count
 
+    def discard(self):
+        while True:
+            try:
+                self.packets.get_nowait()
+            except queue.Empty:
+                return
+
     def drain(self, origin, end):
         limit = round((end - origin) * self.rate)
         while True:
@@ -117,7 +124,7 @@ def open_track(audio, device, path, stack):
 
 
 def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared=False,
-           warn=None):
+           warn=None, pause=None):
     if not prepared:
         output.mkdir(parents=True, exist_ok=False)
     with ExitStack() as stack:
@@ -143,6 +150,7 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
         origin = time.perf_counter() + .25
         end = origin + seconds
         next_publish = origin + .5
+        paused_at = None
         try:
             for label, stream in list(streams.items()):
                 try:
@@ -154,7 +162,28 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
             if not streams:
                 raise RuntimeError("Не удалось открыть ни одного аудиоустройства. " + " ".join(failures))
             print(f"Recording to {output}", flush=True)
-            while (now := time.perf_counter()) < end:
+            while True:
+                now = time.perf_counter()
+                if pause is not None and pause.is_set() and not (stop and stop.is_set()):
+                    if paused_at is None:
+                        paused_at = max(origin, now)
+                    for track in tracks.values():
+                        track.discard()
+                    if publish is not None and now >= next_publish:
+                        for track in tracks.values():
+                            track.file.flush()
+                        publish(max(0., paused_at - origin - .35))
+                        next_publish = now + .5
+                    time.sleep(.02)
+                    continue
+                if paused_at is not None:
+                    origin += now - paused_at
+                    end = origin + seconds
+                    for track in tracks.values():
+                        track.discard()
+                    paused_at = None
+                if now >= end:
+                    break
                 if stop is not None and stop.is_set():
                     end = max(origin, now)
                     break

@@ -23,7 +23,7 @@ if (-not $launcher) {
     $launcher = Find-HearerPython
     if (-not $launcher) { throw 'Hearer setup did not create a Python environment.' }
 }
-$app = Join-Path $PSScriptRoot 'hearer.py'
+$app = Join-Path $PSScriptRoot 'desktop.py'
 $appArguments = '"' + $app + '"'
 if ($SystemOnly) { $appArguments += ' --system-only' }
 Start-Process -FilePath $launcher -ArgumentList $appArguments -WindowStyle Hidden

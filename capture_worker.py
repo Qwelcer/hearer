@@ -42,7 +42,8 @@ def main(folder, system_only=False):
             emit("devices", {name: info["name"] for name, info in sources.items()})
             record(audio, sources, folder, 7200, stop=stop, prepared=True,
                    publish=lambda seconds: emit("progress", seconds),
-                   warn=lambda message: emit("warning", message))
+                   warn=lambda message: emit("warning", message),
+                   pause=StopFile(folder / "pause.request"))
 
 
 if __name__ == "__main__":

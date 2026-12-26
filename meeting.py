@@ -82,6 +82,7 @@ class Meeting:
             self.events.put(("warning", f"Ошибка записи. {error}"))
         finally:
             (self.folder / "stop.request").unlink(missing_ok=True)
+            (self.folder / "pause.request").unlink(missing_ok=True)
             with self.condition:
                 self.capture_finished = True
                 self.condition.notify_all()

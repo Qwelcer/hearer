@@ -2,7 +2,7 @@
   #error Specify /DPythonDir=<portable CPython directory>
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.4.0"
 #endif
 
 [Setup]
@@ -32,6 +32,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Files]
 Source: "{#PythonDir}\*"; DestDir: "{app}\runtime"; Excludes: "*.pyc,*.__pycache__,__pycache__"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\bootstrap.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\desktop.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\desktop_ui\*"; DestDir: "{app}\desktop_ui"; Flags: ignoreversion recursesubdirs
 Source: "..\hearer.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\hearer-icon.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\data_paths.py"; DestDir: "{app}"; Flags: ignoreversion

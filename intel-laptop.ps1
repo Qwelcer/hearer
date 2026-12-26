@@ -126,7 +126,7 @@ try {
     Invoke-CheckedProgram $python @(
         '-m', 'pip', '--cache-dir', $cache, 'install',
         "gigaam @ https://github.com/salute-developers/GigaAM/archive/$revision.zip",
-        'openvino==2026.5.1', 'PyAudioWPatch==0.2.12.9'
+        'openvino==2026.5.1', 'PyAudioWPatch==0.2.12.9', 'pywebview==5.4'
     )
     if ($SetupOnly) {
         Write-Host 'Setup complete. Run start-hearer.ps1 to open the application.'

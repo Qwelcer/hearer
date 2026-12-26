@@ -22,6 +22,7 @@ FFMPEG = ENVIRONMENT / "Scripts" / "ffmpeg.exe"
 SETUP_LOG = USER_DATA / "setup.log"
 APP_LOG = USER_DATA / "hearer.log"
 DEPENDENCIES = USER_DATA / "packages-v1.txt"
+DESKTOP_DEPENDENCIES = USER_DATA / "desktop-webview-v1.txt"
 MODEL_DIR = USER_DATA / ".cache" / "gigaam"
 MODEL_FILES = ("v4_rnnt.ckpt", "vad.ckpt", "v4_rnnt_e2e_tokenizer.model",
                "v4_rnnt_raw_tokenizer.model")
@@ -135,6 +136,11 @@ def install_dependencies(use_cuda, status):
         if DEPENDENCIES.is_file() and FFMPEG.is_file():
             try:
                 run(PYTHON, "-c", "import gigaam, openvino, pyaudiowpatch")
+                if not DESKTOP_DEPENDENCIES.is_file():
+                    status("Устанавливаем компоненты окна Hearer…")
+                    run(PYTHON, "-m", "pip", "--no-input", "install", "--progress-bar", "raw",
+                        "pywebview==5.4")
+                    DESKTOP_DEPENDENCIES.write_text("5.4\n", encoding="utf-8")
                 return
             except subprocess.CalledProcessError:
                 pass
@@ -154,6 +160,7 @@ def install_dependencies(use_cuda, status):
             PYTHON, *pip,
             f"gigaam @ https://github.com/salute-developers/GigaAM/archive/{GIGAAM_REVISION}.zip",
             "openvino==2026.5.1", "PyAudioWPatch==0.2.12.9", "imageio-ffmpeg==0.6.0",
+            "pywebview==5.4",
         )
         status("Проверяем, что зависимости запускаются…")
         run(PYTHON, "-c", (
@@ -163,6 +170,7 @@ def install_dependencies(use_cuda, status):
         ), str(FFMPEG))
         run(FFMPEG, "-version")
     DEPENDENCIES.write_text(variant + "\n", encoding="utf-8")
+    DESKTOP_DEPENDENCIES.write_text("5.4\n", encoding="utf-8")
 
 
 def launch():
@@ -171,7 +179,7 @@ def launch():
     hidden.wShowWindow = subprocess.SW_HIDE
     with APP_LOG.open("a", encoding="utf-8") as log:
         subprocess.Popen(
-            [str(PYTHON), "-X", "utf8", str(APP / "hearer.py"), *sys.argv[1:]],
+            [str(PYTHON), "-X", "utf8", str(APP / "desktop.py"), *sys.argv[1:]],
             env=application_environment(), cwd=APP, stdin=subprocess.DEVNULL,
             stdout=log, stderr=subprocess.STDOUT, startupinfo=hidden,
         )
@@ -202,7 +210,7 @@ class FirstRun:
         self.option.pack(anchor="w")
         self.status = ttk.Label(frame, text="Подключитесь к интернету и начните настройку.", wraplength=420)
         self.status.pack(anchor="w", pady=(10, 4))
-        self.progress = ttk.Progressbar(frame, mode="indeterminate")
+        self.progress = ttk.Progressbar(frame, mode="determinate", value=0, maximum=100)
         self.progress.pack(fill="x", pady=(4, 10))
         self.details = ttk.Label(frame, text="")
         self.details.pack(anchor="w", pady=(0, 8))
@@ -219,7 +227,7 @@ class FirstRun:
         self.working = True
         self.install.state(["disabled"])
         self.option.state(["disabled"])
-        self.progress.start(14)
+        self.progress.configure(value=0)
         use_cuda = self.cuda.get()
 
         def work():
@@ -258,19 +266,20 @@ class FirstRun:
                     remaining = f" · осталось ≈ {max(1, round(eta))} с" if eta is not None else ""
                     self.details.configure(text=f"{count/1e6:.1f} / {total/1e6:.1f} МБ{remaining}")
                 else:
+                    self.progress.configure(value=0)
                     self.details.configure(text=f"{count/1e6:.1f} МБ · общий размер неизвестен")
             elif message.startswith("Не удалось"):
                 self.failed(message)
             else:
                 self.status.configure(text=message)
                 self.details.configure(text="")
-                self.progress.configure(mode="indeterminate")
-                self.progress.start(14)
+                self.progress.configure(value=0)
         self.root.after(100, self.poll)
 
     def failed(self, message):
         self.working = False
         self.progress.stop()
+        self.progress.configure(value=0)
         self.install.state(["!disabled"])
         self.option.state(["!disabled"])
         self.status.configure(text=message)
@@ -281,7 +290,8 @@ class FirstRun:
 
 
 def dependencies_ready():
-    return DEPENDENCIES.is_file() and FFMPEG.is_file() and environment_matches_runtime()
+    return (DEPENDENCIES.is_file() and DESKTOP_DEPENDENCIES.is_file()
+            and FFMPEG.is_file() and environment_matches_runtime())
 
 
 if __name__ == "__main__":
