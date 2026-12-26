@@ -30,6 +30,21 @@ CHECKPOINT_HASHES = {"v4_rnnt.ckpt": "af1027b4fa8b306c7aa1974e4b740fe0",
 GIGAAM_REVISION = "323ca6982c2238f9a7dd728e769dce09e1bcb908"
 
 
+def environment_matches_runtime():
+    if not PYTHON.is_file():
+        return False
+    try:
+        config = (ENVIRONMENT / "pyvenv.cfg").read_text(encoding="utf-8")
+        for line in config.splitlines():
+            key, _, value = line.partition("=")
+            if key.strip().lower() == "home":
+                home = Path(value.strip().strip('"'))
+                return (home / "python.exe").is_file() and home.resolve() == RUNTIME.parent.resolve()
+    except (OSError, UnicodeError):
+        pass
+    return False
+
+
 def download_update(status, label, count, total, start, initial=0):
     elapsed = time.monotonic() - start
     eta = (total - count) * elapsed / (count - initial) if (
@@ -79,7 +94,6 @@ def application_environment():
 
 def install_dependencies(use_cuda, status):
     USER_DATA.mkdir(parents=True, exist_ok=True)
-    DEPENDENCIES.unlink(missing_ok=True)
     env = application_environment()
     with SETUP_LOG.open("w", encoding="utf-8") as log:
         def run(executable, *args):
@@ -111,8 +125,20 @@ def install_dependencies(use_cuda, status):
                     raise subprocess.CalledProcessError(process.returncode, process.args)
 
         status("Подготавливаем окружение Python…")
-        if not PYTHON.is_file():
-            run(RUNTIME, "-m", "venv", str(ENVIRONMENT))
+        if not environment_matches_runtime():
+            if PYTHON.is_file():
+                status("Восстанавливаем путь к Python после переноса Hearer…")
+                run(RUNTIME, "-m", "venv", "--upgrade", str(ENVIRONMENT))
+            else:
+                DEPENDENCIES.unlink(missing_ok=True)
+                run(RUNTIME, "-m", "venv", str(ENVIRONMENT))
+        if DEPENDENCIES.is_file() and FFMPEG.is_file():
+            try:
+                run(PYTHON, "-c", "import gigaam, openvino, pyaudiowpatch")
+                return
+            except subprocess.CalledProcessError:
+                pass
+        DEPENDENCIES.unlink(missing_ok=True)
         pip = ("-m", "pip", "--disable-pip-version-check", "--no-input", "install")
         run(PYTHON, *pip, "--upgrade", "pip")
         pip += ("--progress-bar", "raw")
@@ -167,7 +193,11 @@ class FirstRun:
             frame, text="Зависимости и модель скачиваются при первом использовании.",
             wraplength=420,
         ).pack(anchor="w", pady=(8, 6))
-        self.cuda = tk.BooleanVar(value=False)
+        try:
+            cuda_default = DEPENDENCIES.read_text(encoding="utf-8").strip() == "cu128"
+        except OSError:
+            cuda_default = False
+        self.cuda = tk.BooleanVar(value=cuda_default)
         self.option = ttk.Checkbutton(frame, variable=self.cuda, text="Установить CUDA для NVIDIA (~3,5 ГБ)")
         self.option.pack(anchor="w")
         self.status = ttk.Label(frame, text="Подключитесь к интернету и начните настройку.", wraplength=420)
@@ -251,7 +281,7 @@ class FirstRun:
 
 
 def dependencies_ready():
-    return DEPENDENCIES.is_file() and PYTHON.is_file() and FFMPEG.is_file()
+    return DEPENDENCIES.is_file() and FFMPEG.is_file() and environment_matches_runtime()
 
 
 if __name__ == "__main__":

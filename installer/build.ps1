@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param(
-    [string] $Version = '0.3.0',
+    [string] $Version = '0.3.1',
     [string] $Uv = 'uv.exe',
     [string] $Iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 )
