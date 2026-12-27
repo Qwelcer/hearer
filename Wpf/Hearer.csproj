@@ -8,6 +8,6 @@
     <ApplicationIcon Condition="Exists('../installer/Hearer.ico')">../installer/Hearer.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="../hearer-icon.png" Link="Resources/logo.png"/>
+    <Resource Include="../icon.png" Link="Resources/logo.png"/>
   </ItemGroup>
 </Project>

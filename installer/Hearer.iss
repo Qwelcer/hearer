@@ -2,11 +2,16 @@
   #error Specify /DPythonDir=<portable CPython directory>
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.4.1"
+  #define AppVersion "0.5.0"
 #endif
 
 [Setup]
 AppId={{8F9D8F56-CBE3-4494-869C-497E6EADD714}
+#ifdef SmokeTest
+Uninstallable=no
+CreateUninstallRegKey=no
+UsePreviousAppDir=no
+#endif
 AppName=Hearer
 AppVersion={#AppVersion}
 AppPublisher=Qwelcer
@@ -23,19 +28,22 @@ OutputBaseFilename=Hearer-Setup-{#AppVersion}-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\runtime\pythonw.exe
+SetupIconFile=Hearer.ico
+UninstallDisplayIcon={app}\Hearer.ico
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
+Source: "Hearer.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PythonDir}\*"; DestDir: "{app}\runtime"; Excludes: "*.pyc,*.__pycache__,__pycache__"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\bootstrap.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\desktop.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\desktop_ui\*"; DestDir: "{app}\desktop_ui"; Flags: ignoreversion recursesubdirs
+Source: "..\wpf_bridge.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\.cache\installer\wpf\*"; DestDir: "{app}\wpf"; Flags: ignoreversion recursesubdirs
 Source: "..\hearer.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\hearer-icon.png"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\icon.png"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\data_paths.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\meeting.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\record.py"; DestDir: "{app}"; Flags: ignoreversion
@@ -44,10 +52,13 @@ Source: "..\recognition.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\openvino_backend.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
+#ifndef SmokeTest
 [Icons]
-Name: "{userdesktop}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{autoprograms}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"
-Name: "{autoprograms}\Hearer (system audio only)"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"" --system-only"; WorkingDir: "{app}"
+Name: "{userdesktop}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"; Tasks: desktopicon
+Name: "{autoprograms}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"
+Name: "{autoprograms}\Hearer (system audio only)"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"" --system-only"; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"
+
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

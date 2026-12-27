@@ -22,7 +22,6 @@ FFMPEG = ENVIRONMENT / "Scripts" / "ffmpeg.exe"
 SETUP_LOG = USER_DATA / "setup.log"
 APP_LOG = USER_DATA / "hearer.log"
 DEPENDENCIES = USER_DATA / "packages-v1.txt"
-DESKTOP_DEPENDENCIES = USER_DATA / "desktop-webview-v1.txt"
 MODEL_DIR = USER_DATA / ".cache" / "gigaam"
 MODEL_FILES = ("v4_rnnt.ckpt", "vad.ckpt", "v4_rnnt_e2e_tokenizer.model",
                "v4_rnnt_raw_tokenizer.model")
@@ -136,11 +135,6 @@ def install_dependencies(use_cuda, status):
         if DEPENDENCIES.is_file() and FFMPEG.is_file():
             try:
                 run(PYTHON, "-c", "import gigaam, openvino, pyaudiowpatch")
-                if not DESKTOP_DEPENDENCIES.is_file():
-                    status("Устанавливаем компоненты окна Hearer…")
-                    run(PYTHON, "-m", "pip", "--no-input", "install", "--progress-bar", "raw",
-                        "pywebview==5.4")
-                    DESKTOP_DEPENDENCIES.write_text("5.4\n", encoding="utf-8")
                 return
             except subprocess.CalledProcessError:
                 pass
@@ -160,7 +154,6 @@ def install_dependencies(use_cuda, status):
             PYTHON, *pip,
             f"gigaam @ https://github.com/salute-developers/GigaAM/archive/{GIGAAM_REVISION}.zip",
             "openvino==2026.5.1", "PyAudioWPatch==0.2.12.9", "imageio-ffmpeg==0.6.0",
-            "pywebview==5.4",
         )
         status("Проверяем, что зависимости запускаются…")
         run(PYTHON, "-c", (
@@ -170,18 +163,14 @@ def install_dependencies(use_cuda, status):
         ), str(FFMPEG))
         run(FFMPEG, "-version")
     DEPENDENCIES.write_text(variant + "\n", encoding="utf-8")
-    DESKTOP_DEPENDENCIES.write_text("5.4\n", encoding="utf-8")
 
 
 def launch():
-    hidden = subprocess.STARTUPINFO()
-    hidden.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    hidden.wShowWindow = subprocess.SW_HIDE
     with APP_LOG.open("a", encoding="utf-8") as log:
         subprocess.Popen(
-            [str(PYTHON), "-X", "utf8", str(APP / "desktop.py"), *sys.argv[1:]],
+            [str(APP / "wpf" / "Hearer.exe"), *sys.argv[1:]],
             env=application_environment(), cwd=APP, stdin=subprocess.DEVNULL,
-            stdout=log, stderr=subprocess.STDOUT, startupinfo=hidden,
+            stdout=log, stderr=subprocess.STDOUT,
         )
 
 
@@ -191,6 +180,7 @@ class FirstRun:
         self.messages = queue.SimpleQueue()
         self.working = False
         root.title("Настройка Hearer")
+        root.iconbitmap(str(APP / "Hearer.ico"))
         root.geometry("500x310")
         root.resizable(False, False)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -290,7 +280,7 @@ class FirstRun:
 
 
 def dependencies_ready():
-    return (DEPENDENCIES.is_file() and DESKTOP_DEPENDENCIES.is_file()
+    return (DEPENDENCIES.is_file()
             and FFMPEG.is_file() and environment_matches_runtime())
 
 
