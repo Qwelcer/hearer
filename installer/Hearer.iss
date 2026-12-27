@@ -2,7 +2,7 @@
   #error Specify /DPythonDir=<portable CPython directory>
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.5.2"
+  #define AppVersion "0.5.3"
 #endif
 
 [Setup]

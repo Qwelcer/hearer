@@ -119,6 +119,16 @@ def retry(label, action, status, note):
             return
 
 
+def missing_records(packages):
+    site = ENVIRONMENT / "Lib" / "site-packages"
+    for package in packages:
+        name = re.split(r"[ =]", package)[0].lower().replace("-", "_")
+        for info in site.glob(f"{name}-*.dist-info"):
+            if not (info / "RECORD").is_file():
+                yield package
+                break
+
+
 def ensure_group(run, status, note, label, packages, check, indexes=()):
     # A successful pip exit alone does not establish that the module is usable.
     def install(attempt):
@@ -126,9 +136,12 @@ def ensure_group(run, status, note, label, packages, check, indexes=()):
                "install", "--progress-bar", "raw" if attempt == 1 else "off")
         if attempt > 1:
             pip += ("--no-cache-dir",)
-        if attempt == 3:
-            # Repair incomplete wheels whose dist-info still says "installed".
-            run(PYTHON, *pip, "--force-reinstall", "--no-deps", *packages, *indexes)
+        # pip cannot uninstall a partial wheel without RECORD. Overlay only
+        # the affected packages in Hearer's private environment.
+        repair = packages if attempt == 3 else tuple(missing_records(packages))
+        if repair:
+            note(f"Восстановление файлов без удаления: {repair}")
+            run(PYTHON, *pip, "--ignore-installed", "--no-deps", *repair, *indexes)
         run(PYTHON, *pip, *packages, *indexes)
         status(f"Проверяем {label}…")
         run(PYTHON, "-c", check)
@@ -146,7 +159,7 @@ def install_dependencies(use_cuda, status):
             print(time.strftime("[%Y-%m-%d %H:%M:%S]"), message, file=log, flush=True)
 
         variant = "cu128" if use_cuda else "cpu"
-        note(f"=== Hearer 0.5.2 | Python {sys.version} | {sys.platform} | {variant} ===")
+        note(f"=== Hearer 0.5.3 | Python {sys.version} | {sys.platform} | {variant} ===")
         note(f"app={APP}, data={USER_DATA}, free={shutil.disk_usage(USER_DATA).free} bytes")
 
         def run(executable, *args):
@@ -198,7 +211,7 @@ def install_dependencies(use_cuda, status):
         ensure_group(run, status, note, "OpenVINO и звукозахват",
                      ("numpy==2.*", "openvino==2026.5.1", "PyAudioWPatch==0.2.12.9", "imageio-ffmpeg==0.6.0"),
                      "import numpy, openvino, pyaudiowpatch, imageio_ffmpeg; "
-                     "print(openvino.__version__, imageio_ffmpeg.get_ffmpeg_exe())")
+                     "from openvino import Core; from pyaudiowpatch import PyAudio; print(Core, PyAudio, imageio_ffmpeg.get_ffmpeg_exe())")
         version = f"2.8.0+{variant}"
         ensure_group(run, status, note, "PyTorch и torchaudio",
                      (f"torch=={version}", f"torchaudio=={version}"),
@@ -219,7 +232,7 @@ def install_dependencies(use_cuda, status):
         def verify_ffmpeg(attempt):
             if attempt > 1:
                 run(PYTHON, "-m", "pip", "--isolated", "--no-input", "install",
-                    "--force-reinstall", "--no-cache-dir", "imageio-ffmpeg==0.6.0")
+                    "--ignore-installed", "--no-cache-dir", "imageio-ffmpeg==0.6.0")
             run(PYTHON, "-c", (
                 "import shutil, sys; from imageio_ffmpeg import get_ffmpeg_exe; "
                 "shutil.copy2(get_ffmpeg_exe(), sys.argv[1])"

@@ -25,9 +25,26 @@ class DependencyTest(unittest.TestCase):
         with self.assertRaisesRegex(setup.SetupFailure, "GigaAM"):
             setup.ensure_group(run, Mock(), Mock(), "GigaAM", (setup.GIGAAM,), "import gigaam")
         self.assertEqual(run.call_count, 3)
-        self.assertIn("--force-reinstall", run.call_args.args)
+        self.assertIn("--ignore-installed", run.call_args.args)
         self.assertNotIn("torch", str(run.call_args))
         self.assertEqual(sleep.call_count, 2)
+
+    def test_repair_only_incomplete_wheel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            info = root / "Lib/site-packages/pyaudiowpatch-0.2.12.9.dist-info"
+            info.mkdir(parents=True)
+            with patch.object(setup, "ENVIRONMENT", root):
+                packages = ("numpy==2.*", "PyAudioWPatch==0.2.12.9")
+                run = Mock()
+                setup.ensure_group(run, Mock(), Mock(), "Audio", packages, "import pyaudiowpatch")
+                repair = run.call_args_list[0].args
+                self.assertIn("--ignore-installed", repair)
+                self.assertIn("--no-deps", repair)
+                self.assertIn(packages[1], repair)
+                self.assertNotIn(packages[0], repair)
+                (info / "RECORD").touch()
+                self.assertEqual(list(setup.missing_records(packages)), [])
 
     def test_old_marker_does_not_hide_missing_module(self):
         with tempfile.TemporaryDirectory() as tmp:
