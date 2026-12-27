@@ -26,4 +26,4 @@ public record Meeting(string Id, string Title, DateTime Date, string Time, int D
 
 public record Snapshot(bool Recording, bool Processing, bool Stopping, bool Paused,
     int Duration, string? Notice, string? Engine, string? Current, string? Theme,
-    Meeting[]? History, string? Error);
+    Meeting[]? History, string? Error, string? Folder);

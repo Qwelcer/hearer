@@ -74,7 +74,7 @@ class Meeting:
             summary = json.loads((self.folder / "capture.json").read_text(encoding="utf-8"))
             self.publish(summary["duration_seconds"])
             for name, stats in summary["tracks"].items():
-                if not stats["captured_frames"]:
+                if not stats["captured_frames"] and not name.startswith("output-"):
                     self.events.put(("warning", f"Нет сигнала с устройства «{stats['device']}»."))
                 elif stats["callback_errors_or_overflows"]:
                     self.events.put(("warning", f"Есть пропуски на дорожке «{TRACK_NAMES[name]}»."))

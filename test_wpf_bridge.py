@@ -11,6 +11,40 @@ from wpf_bridge import serve
 
 
 class BridgeTest(unittest.TestCase):
+    def test_settings_preserve_history_and_route_new_recordings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            default = root / "results"
+            target = root / "Записи"
+            target.mkdir()
+            old_meeting = default / "meeting-20260101-120000-000000"
+            old_meeting.mkdir(parents=True)
+            (old_meeting / "transcript.txt").write_text("Старая встреча", encoding="utf-8")
+            (root / "theme.txt").write_text("light", encoding="utf-8")
+
+            with patch("desktop.RESULTS", default), patch("desktop.os.startfile") as open_folder:
+                api = DesktopApi()
+                output = io.StringIO()
+                serve(api, [json.dumps(request) for request in [
+                    ("poll", None), ("theme", "system"), ("folder", str(target)),
+                    ("folder", str(target / "missing")), ("open", old_meeting.name),
+                ]], output)
+                initial, theme, folder, error, opened = map(json.loads, output.getvalue().splitlines())
+                self.assertEqual(initial["theme"], "light")
+                self.assertEqual(theme["theme"], "system")
+                self.assertEqual(folder["folder"], str(target))
+                self.assertEqual(folder["history"][0]["id"], old_meeting.name)
+                self.assertIn("error", error)
+                self.assertNotIn("error", opened)
+                open_folder.assert_called_once_with(old_meeting)
+
+                restarted = DesktopApi()
+                self.assertEqual(restarted.theme(), "system")
+                self.assertEqual(restarted.history()[0]["id"], old_meeting.name)
+                with patch.object(Meeting, "start"):
+                    restarted.start_stop()
+                self.assertEqual(restarted._meeting.folder.parent, target)
+
     def test_controls(self):
         api = DesktopApi()
         output = io.StringIO()

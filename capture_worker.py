@@ -35,10 +35,15 @@ def main(folder, system_only=False):
                     sources["microphone"] = audio.get_device_info_by_index(api["defaultInputDevice"])
                 except OSError as error:
                     emit("warning", f"Микрофон недоступен. {error}")
-            try:
-                sources["system"] = audio.get_default_wasapi_loopback()
-            except (OSError, StopIteration) as error:
-                emit("warning", f"Системный звук недоступен. {error}")
+            outputs = sorted(
+                (device for device in audio.get_loopback_device_info_generator()
+                 if device["hostApi"] == api["index"]),
+                key=lambda device: device["index"],
+            )
+            for device in outputs:
+                sources[f"output-{device['index']}"] = device
+            if not outputs:
+                emit("warning", "Windows не предоставила устройств захвата системного звука.")
             emit("devices", {name: info["name"] for name, info in sources.items()})
             record(audio, sources, folder, 7200, stop=stop, prepared=True,
                    publish=lambda seconds: emit("progress", seconds),
