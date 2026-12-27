@@ -4,7 +4,9 @@ import os
 import queue
 import re
 import threading
+import tempfile
 from datetime import datetime
+from pathlib import Path
 from time import monotonic
 
 from data_paths import PROJECT, RESULTS
@@ -53,7 +55,7 @@ class DesktopApi:
                 self._meeting.stop.set()
             elif not self._processing and not self._recording:
                 now = datetime.now()
-                folder = RESULTS / now.strftime("meeting-%Y%m%d-%H%M%S-%f")
+                folder = Path(self.settings()["folder"]) / now.strftime("meeting-%Y%m%d-%H%M%S-%f")
                 self._meeting = Meeting(folder, self._events, system_only=self._system_only)
                 self._text = self._notice = self._engine = ""
                 self._pause_at = self._paused_total = self._duration = 0.
@@ -103,11 +105,16 @@ class DesktopApi:
 
     def history(self):
         with self._lock:
-            folders = set(RESULTS.glob("meeting-*"))
+            folders = {}
+            for root in self._history_roots(self.settings()):
+                for folder in root.glob("meeting-*"):
+                    if folder.is_dir():
+                        folders.setdefault(folder.name, folder)
             if self._meeting:
-                folders.add(self._meeting.folder)
+                folders[self._meeting.folder.name] = self._meeting.folder
             entries = []
-            for folder in sorted(folders, reverse=True):
+            for key in sorted(folders, reverse=True):
+                folder = folders[key]
                 current = self._meeting and folder == self._meeting.folder
                 active = current and (self._recording or self._processing)
                 try:
@@ -137,19 +144,75 @@ class DesktopApi:
     def open_folder(self, key):
         if not isinstance(key, str) or not re.fullmatch(r"meeting-\d{8}-\d{6}-\d{6}", key):
             return
-        path = RESULTS / key
-        if path.is_dir():
-            os.startfile(path)
+        with self._lock:
+            if self._meeting and self._meeting.folder.name == key and self._meeting.folder.is_dir():
+                os.startfile(self._meeting.folder)
+                return
+            for root in self._history_roots(self.settings()):
+                path = root / key
+                if path.is_dir():
+                    os.startfile(path)
+                    return
+
+    def settings(self):
+        try:
+            legacy = (RESULTS.parent / "theme.txt").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            legacy = ""
+        defaults = {"theme": legacy if legacy in ("dark", "light") else "system",
+                    "folder": str(RESULTS.resolve()), "previous_folders": []}
+        try:
+            saved = json.loads((RESULTS.parent / "settings.json").read_text(encoding="utf-8"))
+            defaults.update(saved)
+        except (OSError, ValueError, TypeError):
+            pass
+        return defaults
+
+    def _history_roots(self, settings):
+        return dict.fromkeys(map(Path, [settings["folder"], *settings["previous_folders"],
+                                       str(RESULTS.resolve())]))
+
+    def _save_settings(self, settings):
+        RESULTS.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=RESULTS.parent,
+                                         delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(RESULTS.parent / "settings.json")
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def theme(self, value=None):
-        path = RESULTS.parent / "theme.txt"
-        if value in ("dark", "light"):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(value, encoding="utf-8")
-        try:
-            return "light" if path.read_text(encoding="utf-8").strip() == "light" else "dark"
-        except OSError:
-            return "dark"
+        with self._lock:
+            settings = self.settings()
+            if value in ("dark", "light", "system"):
+                settings["theme"] = value
+                self._save_settings(settings)
+            return settings["theme"]
+
+    def set_folder(self, value):
+        with self._lock:
+            folder = Path(value).resolve(strict=True)
+            if not folder.is_dir():
+                raise ValueError("Выберите папку для записей")
+            with tempfile.TemporaryFile(dir=folder):
+                pass
+            settings = self.settings()
+            previous = [str(root) for root in self._history_roots(settings) if root != folder]
+            settings.update(folder=str(folder), previous_folders=previous)
+            self._save_settings(settings)
+            self._revision += 1
+            return str(folder)
+
+    def choose_folder(self):
+        import webview
+        dialog_type = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+        folders = webview.windows[0].create_file_dialog(
+            dialog_type, directory=self.settings()["folder"])
+        if folders:
+            return self.set_folder(folders[0])
+        return None
 
     def _can_close(self):
         state = self.snapshot()
