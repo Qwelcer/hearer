@@ -2,7 +2,7 @@
   #error Specify /DPythonDir=<portable CPython directory>
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.5.3"
+  #define AppVersion "0.6.0"
 #endif
 
 [Setup]
@@ -25,7 +25,7 @@ MinVersion=10.0.17763
 DisableProgramGroupPage=yes
 OutputDir=..\dist
 OutputBaseFilename=Hearer-Setup-{#AppVersion}-x64
-Compression=lzma2
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=Hearer.ico
@@ -37,7 +37,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "Hearer.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PythonDir}\*"; DestDir: "{app}\runtime"; Excludes: "*.pyc,*.__pycache__,__pycache__"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PythonDir}\*"; DestDir: "{app}\runtime-cpu"; Excludes: "*.pyc,__pycache__,\Lib\site-packages,\Scripts,\include,\libs,\vcruntime*.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#CpuSite}\*"; DestDir: "{app}\runtime-cpu\Lib\site-packages"; Flags: ignoreversion recursesubdirs
+Source: "{#CpuSite}\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v7.1.exe"; DestDir: "{app}\runtime-cpu"; DestName: "ffmpeg.exe"; Flags: ignoreversion
+Source: "{#VcDir}\*.dll"; DestDir: "{app}\runtime-cpu"; Flags: ignoreversion
 Source: "..\bootstrap.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\desktop.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\wpf_bridge.py"; DestDir: "{app}"; Flags: ignoreversion
@@ -54,9 +57,9 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 #ifndef SmokeTest
 [Icons]
-Name: "{userdesktop}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"; Tasks: desktopicon
-Name: "{autoprograms}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"
-Name: "{autoprograms}\Hearer (system audio only)"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"" --system-only"; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"
+Name: "{userdesktop}\Hearer"; Filename: "{app}\runtime-cpu\pythonw.exe"; Parameters: "-E -s -B ""{app}\bootstrap.py"""; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"; Tasks: desktopicon
+Name: "{autoprograms}\Hearer"; Filename: "{app}\runtime-cpu\pythonw.exe"; Parameters: "-E -s -B ""{app}\bootstrap.py"""; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"
+Name: "{autoprograms}\Hearer (system audio only)"; Filename: "{app}\runtime-cpu\pythonw.exe"; Parameters: "-E -s -B ""{app}\bootstrap.py"" --system-only"; WorkingDir: "{app}"; IconFilename: "{app}\Hearer.ico"
 
 #endif
 
@@ -64,4 +67,4 @@ Name: "{autoprograms}\Hearer (system audio only)"; Filename: "{app}\runtime\pyth
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Run]
-Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; Description: "Hearer"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\runtime-cpu\pythonw.exe"; Parameters: "-E -s -B ""{app}\bootstrap.py"""; Description: "Hearer"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

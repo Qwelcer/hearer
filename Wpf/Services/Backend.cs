@@ -19,9 +19,12 @@ sealed class Backend
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "wpf_bridge.py")))
             dir = dir.Parent;
         var root = dir?.FullName ?? throw new FileNotFoundException("Не найден wpf_bridge.py");
-        var installed = File.Exists(Path.Combine(root, "runtime", "python.exe"));
+        var runtime = Path.Combine(root, "runtime-cpu", "python.exe");
+        var installed = File.Exists(runtime);
         var data = Environment.GetEnvironmentVariable("HEARER_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hearer");
-        var python = installed ? Path.Combine(data, @"python311\Scripts\python.exe") : new[] { @".venv-intel\Scripts\python.exe", @".venv\Scripts\python.exe" }
+        var useCuda = Environment.GetEnvironmentVariable("HEARER_USE_CUDA") == "1";
+        var packagedPython = useCuda ? Path.Combine(data, @"cuda060\Scripts\python.exe") : runtime;
+        var python = installed ? packagedPython : new[] { @".venv-intel\Scripts\python.exe", @".venv\Scripts\python.exe" }
             .Select(p => Path.Combine(root, p)).FirstOrDefault(File.Exists)
             ?? throw new FileNotFoundException("Не найдено окружение Python для Hearer");
         var info = new ProcessStartInfo(python) {
@@ -32,7 +35,11 @@ sealed class Backend
         };
         if (installed) {
             info.Environment["HEARER_DATA_DIR"] = data;
-            info.Environment["PATH"] = Path.GetDirectoryName(python) + ";" + info.Environment["PATH"];
+            info.Environment.Remove("PYTHONHOME");
+            info.Environment.Remove("PYTHONPATH");
+            info.Environment["PYTHONNOUSERSITE"] = "1";
+            info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+            info.Environment["PATH"] = Path.GetDirectoryName(runtime) + ";" + info.Environment["PATH"];
         }
         if (Environment.GetCommandLineArgs().Contains("--system-only"))
             info.ArgumentList.Add("--system-only");
