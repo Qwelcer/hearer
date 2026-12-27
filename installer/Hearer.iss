@@ -2,7 +2,7 @@
   #error Specify /DPythonDir=<portable CPython directory>
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.4.0"
+  #define AppVersion "0.4.1"
 #endif
 
 [Setup]
@@ -45,8 +45,12 @@ Source: "..\openvino_backend.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{userdesktop}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{autoprograms}\Hearer"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; WorkingDir: "{app}"
 Name: "{autoprograms}\Hearer (system audio only)"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"" --system-only"; WorkingDir: "{app}"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Run]
 Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\bootstrap.py"""; Description: "Hearer"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
