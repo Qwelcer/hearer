@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using Hearer.Models;
 using Hearer.Services;
+using Microsoft.Win32;
 
 namespace Hearer.ViewModels;
 
@@ -25,8 +26,9 @@ sealed class MainViewModel : INotifyPropertyChanged
     private bool closing, pending;
     public ICommand Action { get; }
     public MainViewModel() => Action = new Command(Execute);
-    public bool Light { get; private set; }
-    public bool Dark => !Light;
+    public string Theme { get; private set; } = "system";
+    public string? Folder { get; private set; }
+    private bool? light;
     public int Count => all.Length;
     public Meeting[] Visible { get; private set; } = [];
     public Meeting? Selected { get; private set; }
@@ -91,10 +93,31 @@ sealed class MainViewModel : INotifyPropertyChanged
         if (pending) return;
         pending = true;
         Notify();
-        if (cmd is "light" or "dark") await Update("theme", cmd);
-        else await Update(cmd, cmd == "open" ? Selected?.Id : null);
+        await Update(cmd, cmd == "open" ? Selected?.Id : null);
         pending = false;
         Notify();
+    }
+
+    public async Task<string?> ChangeSetting(string command, string value)
+    {
+        if (closing || pending) return "Дождитесь завершения текущего действия.";
+        pending = true;
+        Notify();
+        await Update(command, value);
+        pending = false;
+        Notify();
+        return error;
+    }
+
+    public void ApplyTheme()
+    {
+        bool useLight = Theme == "light" || (Theme == "system" &&
+            Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1) is not 0);
+        if (light == useLight) return;
+        Application.Current.Resources.MergedDictionaries[0] = new ResourceDictionary {
+            Source = new Uri($"/Hearer;component/Themes/{(useLight ? "Light" : "Dark")}.xaml", UriKind.Relative) };
+        light = useLight;
     }
 
     private async Task Update(string cmd, string? arg = null)
@@ -104,10 +127,10 @@ sealed class MainViewModel : INotifyPropertyChanged
             if (next.Error != null) { error = next.Error; Notify(); return; }
             if (cmd != "poll") error = null;
             if (next.Theme != null) {
-                Light = next.Theme == "light";
-                Application.Current.Resources.MergedDictionaries[0] = new ResourceDictionary {
-                    Source = new Uri($"/Hearer;component/Themes/{(Light ? "Light" : "Dark")}.xaml", UriKind.Relative) };
+                Theme = next.Theme;
+                ApplyTheme();
             }
+            if (next.Folder != null) Folder = next.Folder;
             if (next.History != null) {
                 var id = next.Current != state?.Current ? next.Current : Selected?.Id;
                 all = next.History;
@@ -117,7 +140,7 @@ sealed class MainViewModel : INotifyPropertyChanged
                 Select(all.FirstOrDefault(x => x.Id == id) ?? all.FirstOrDefault());
             }
             if (next.History == null && next.Theme == null && state != null &&
-                next == (state with { History = null, Theme = null, Duration = next.Duration })) {
+                next == (state with { History = null, Theme = null, Folder = null, Duration = next.Duration })) {
                 if (state.Duration != next.Duration) { state = next; Notify(nameof(Timer)); }
                 return;
             }

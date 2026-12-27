@@ -49,26 +49,22 @@
     <Image Source="/Hearer;component/Resources/logo.png" Width="38" Height="38"/>
     <TextBlock Text="Hearer" FontWeight="SemiBold" Margin="7,0,12,0" VerticalAlignment="Center"/>
     <Border BorderBrush="{DynamicResource Edge}" BorderThickness="1,0,0,0" Height="17" Padding="12,0"><TextBlock Style="{StaticResource Small}" Text="Транскрипция встреч"/></Border>
-    <Border HorizontalAlignment="Right" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="7" Padding="2" Height="34">
-     <StackPanel Orientation="Horizontal">
-      <Button Command="{Binding Action}" CommandParameter="light" FontSize="12" Padding="10,0">
-       <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Style.Triggers><DataTrigger Binding="{Binding Light}" Value="False">
-         <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-        </DataTrigger></Style.Triggers>
-       </Style></Button.Style>
-       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="15" Text="&#xE706;"/><TextBlock Margin="6,0,0,0" Text="Светлая"/></StackPanel>
-      </Button>
-      <Button Command="{Binding Action}" CommandParameter="dark" FontSize="12" Padding="10,0">
-       <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Style.Triggers><DataTrigger Binding="{Binding Dark}" Value="False">
-         <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-        </DataTrigger></Style.Triggers>
-       </Style></Button.Style>
-       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="15" Text="&#xE708;"/><TextBlock Margin="6,0,0,0" Text="Тёмная"/></StackPanel>
-      </Button>
-     </StackPanel>
-    </Border>
+    <Button HorizontalAlignment="Right" Height="32" Padding="12,0" Content="Настройки" Click="OpenSettings">
+     <Button.ContextMenu>
+      <ContextMenu Placement="Bottom">
+       <MenuItem Header="Тема оформления">
+        <MenuItem x:Name="SystemTheme" Header="Как в системе" Tag="system" IsCheckable="True" Click="ChangeTheme"/>
+        <MenuItem x:Name="LightTheme" Header="Светлая" Tag="light" IsCheckable="True" Click="ChangeTheme"/>
+        <MenuItem x:Name="DarkTheme" Header="Тёмная" Tag="dark" IsCheckable="True" Click="ChangeTheme"/>
+       </MenuItem>
+       <Separator/>
+       <MenuItem Header="Выбрать папку для записей…" Click="ChooseFolder"/>
+       <MenuItem IsEnabled="False">
+        <MenuItem.Header><TextBlock x:Name="FolderPath" TextWrapping="Wrap" MaxWidth="360"/></MenuItem.Header>
+       </MenuItem>
+      </ContextMenu>
+     </Button.ContextMenu>
+    </Button>
    </DockPanel>
   </Border>
   <Border Name="Sidebar" DockPanel.Dock="Left" Width="298" Background="{DynamicResource Side}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">

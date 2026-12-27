@@ -18,11 +18,16 @@ def serve(api, source, output):
                     api.toggle_pause()
                 elif cmd == "open":
                     api.open_folder(arg)
-                elif cmd not in ("poll", "theme"):
+                elif cmd == "folder":
+                    api.set_folder(arg)
+                elif cmd == "theme":
+                    api.theme(arg)
+                elif cmd != "poll":
                     raise ValueError("Неизвестная команда")
                 result = api.snapshot()
-                if revision < 0 or cmd == "theme":
-                    result["theme"] = api.theme(arg)
+                if revision < 0 or cmd in ("theme", "folder"):
+                    settings = api.settings()
+                    result.update(theme=settings["theme"], folder=settings["folder"])
                 if revision != result["revision"] or cmd == "pause":
                     result["history"] = api.history()
                     revision = result["revision"]
