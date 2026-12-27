@@ -1,5 +1,6 @@
 import os
 import hashlib
+import shutil
 import queue
 import subprocess
 import sys
@@ -92,11 +93,65 @@ def application_environment():
     return env
 
 
+GIGAAM = f"gigaam @ https://github.com/salute-developers/GigaAM/archive/{GIGAAM_REVISION}.zip"
+MODULES = ("numpy", "torch", "torchaudio", "openvino", "pyaudiowpatch", "imageio_ffmpeg",
+           "onnx", "onnxruntime", "hydra", "gigaam")
+
+
+class SetupFailure(RuntimeError):
+    pass
+
+
+def retry(label, action, status, note):
+    for attempt in range(1, 4):
+        message = f"{label} · попытка {attempt}/3"
+        status(message)
+        note(message)
+        try:
+            action(attempt)
+        except (OSError, subprocess.CalledProcessError) as error:
+            note(f"{label}: {error}")
+            if attempt == 3:
+                raise SetupFailure(f"Не удалось завершить этап «{label}» за 3 попытки. См. журнал.") from error
+            time.sleep(2 ** attempt)
+        else:
+            note(f"{label}: OK")
+            return
+
+
+def ensure_group(run, status, note, label, packages, check, indexes=()):
+    # A successful pip exit alone does not establish that the module is usable.
+    def install(attempt):
+        pip = ("-m", "pip", "--isolated", "--disable-pip-version-check", "--no-input",
+               "install", "--progress-bar", "raw" if attempt == 1 else "off")
+        if attempt > 1:
+            pip += ("--no-cache-dir",)
+        if attempt == 3:
+            # Repair incomplete wheels whose dist-info still says "installed".
+            run(PYTHON, *pip, "--force-reinstall", "--no-deps", *packages, *indexes)
+        run(PYTHON, *pip, *packages, *indexes)
+        status(f"Проверяем {label}…")
+        run(PYTHON, "-c", check)
+
+    retry(label, install, status, note)
+
+
 def install_dependencies(use_cuda, status):
     USER_DATA.mkdir(parents=True, exist_ok=True)
     env = application_environment()
-    with SETUP_LOG.open("w", encoding="utf-8") as log:
+    if SETUP_LOG.exists() and SETUP_LOG.stat().st_size > 5_000_000:
+        SETUP_LOG.replace(SETUP_LOG.with_suffix(".previous.log"))
+    with SETUP_LOG.open("a", encoding="utf-8") as log:
+        def note(message):
+            print(time.strftime("[%Y-%m-%d %H:%M:%S]"), message, file=log, flush=True)
+
+        variant = "cu128" if use_cuda else "cpu"
+        note(f"=== Hearer 0.5.2 | Python {sys.version} | {sys.platform} | {variant} ===")
+        note(f"app={APP}, data={USER_DATA}, free={shutil.disk_usage(USER_DATA).free} bytes")
+
         def run(executable, *args):
+            started = time.monotonic()
+            note(subprocess.list2cmdline([str(executable), *args]))
             with subprocess.Popen(
                 [str(executable), *args], env=env, cwd=APP, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -108,8 +163,8 @@ def install_dependencies(use_cuda, status):
                 start = time.monotonic()
                 initial = 0
                 for line in process.stdout:
-                    log.write(line)
-                    log.flush()
+                    if not line.startswith("Progress "):
+                        note(re.sub(r"(https?://)[^/\s]+@", r"\1***@", line.rstrip()))
                     line = line.strip()
                     if line.startswith("Downloading "):
                         label = "Скачиваем " + line.split()[1].split(".whl")[0]
@@ -121,7 +176,9 @@ def install_dependencies(use_cuda, status):
                         if total != total_before:
                             total_before, initial, start = total, count, time.monotonic()
                         download_update(status, label, count, total, start, initial)
-                if process.wait():
+                code = process.wait()
+                note(f"exit={code}, elapsed={time.monotonic() - started:.1f}s")
+                if code:
                     raise subprocess.CalledProcessError(process.returncode, process.args)
 
         status("Подготавливаем окружение Python…")
@@ -132,36 +189,46 @@ def install_dependencies(use_cuda, status):
             else:
                 DEPENDENCIES.unlink(missing_ok=True)
                 run(RUNTIME, "-m", "venv", str(ENVIRONMENT))
-        if DEPENDENCIES.is_file() and FFMPEG.is_file():
-            try:
-                run(PYTHON, "-c", "import gigaam, openvino, pyaudiowpatch")
-                return
-            except subprocess.CalledProcessError:
-                pass
         DEPENDENCIES.unlink(missing_ok=True)
-        pip = ("-m", "pip", "--disable-pip-version-check", "--no-input", "install")
-        run(PYTHON, *pip, "--upgrade", "pip")
-        pip += ("--progress-bar", "raw")
-        status("Загружаем PyTorch с CUDA…" if use_cuda else "Загружаем PyTorch…")
-        variant = "cu128" if use_cuda else "cpu"
-        run(
-            PYTHON, *pip, f"torch==2.8.0+{variant}", f"torchaudio==2.8.0+{variant}",
-            "--index-url", f"https://download.pytorch.org/whl/{variant}",
-            "--extra-index-url", "https://pypi.org/simple",
-        )
-        status("Устанавливаем GigaAM, OpenVINO и звукозахват…")
-        run(
-            PYTHON, *pip,
-            f"gigaam @ https://github.com/salute-developers/GigaAM/archive/{GIGAAM_REVISION}.zip",
-            "openvino==2026.5.1", "PyAudioWPatch==0.2.12.9", "imageio-ffmpeg==0.6.0",
-        )
-        status("Проверяем, что зависимости запускаются…")
-        run(PYTHON, "-c", (
-            "import shutil, sys, tkinter, gigaam, openvino, pyaudiowpatch; "
-            "from imageio_ffmpeg import get_ffmpeg_exe; "
-            "shutil.copy2(get_ffmpeg_exe(), sys.argv[1])"
-        ), str(FFMPEG))
-        run(FFMPEG, "-version")
+        run(PYTHON, "-c", "import sys; print(sys.executable, sys.version)")
+        retry("Обновление pip", lambda _: run(
+            PYTHON, "-m", "pip", "--isolated", "--disable-pip-version-check", "--no-input",
+            "install", "--upgrade", "pip"), status, note)
+
+        ensure_group(run, status, note, "OpenVINO и звукозахват",
+                     ("numpy==2.*", "openvino==2026.5.1", "PyAudioWPatch==0.2.12.9", "imageio-ffmpeg==0.6.0"),
+                     "import numpy, openvino, pyaudiowpatch, imageio_ffmpeg; "
+                     "print(openvino.__version__, imageio_ffmpeg.get_ffmpeg_exe())")
+        version = f"2.8.0+{variant}"
+        ensure_group(run, status, note, "PyTorch и torchaudio",
+                     (f"torch=={version}", f"torchaudio=={version}"),
+                     "import torch, torchaudio; print(torch.__version__, torchaudio.__version__); "
+                     f"assert torch.__version__ == torchaudio.__version__ == '{version}'",
+                     ("--index-url", f"https://download.pytorch.org/whl/{variant}",
+                      "--extra-index-url", "https://pypi.org/simple"))
+        ensure_group(run, status, note, "ONNX и Hydra",
+                     ("onnx==1.19.*", "onnxruntime==1.23.*", "hydra-core==1.3.*"),
+                     "import onnx, onnxruntime, hydra; "
+                     "print(onnx.__version__, onnxruntime.__version__, hydra.__version__)")
+        ensure_group(run, status, note, "GigaAM", (GIGAAM,),
+                     "import gigaam; print(gigaam.__file__); "
+                     "from gigaam import load_model")
+        status("Проверяем совместимость пакетов…")
+        run(PYTHON, "-m", "pip", "check")
+
+        def verify_ffmpeg(attempt):
+            if attempt > 1:
+                run(PYTHON, "-m", "pip", "--isolated", "--no-input", "install",
+                    "--force-reinstall", "--no-cache-dir", "imageio-ffmpeg==0.6.0")
+            run(PYTHON, "-c", (
+                "import shutil, sys; from imageio_ffmpeg import get_ffmpeg_exe; "
+                "shutil.copy2(get_ffmpeg_exe(), sys.argv[1])"
+            ), str(FFMPEG))
+            run(FFMPEG, "-version")
+
+        retry("FFmpeg", verify_ffmpeg, status, note)
+        run(PYTHON, "-c", "import tkinter, " + ", ".join(MODULES))
+        note("Проверка зависимостей завершена успешно.")
     DEPENDENCIES.write_text(variant + "\n", encoding="utf-8")
 
 
@@ -226,13 +293,14 @@ class FirstRun:
                     install_dependencies(use_cuda, self.messages.put)
                 prepare_models(self.messages.put)
                 self.messages.put(None)
-            except Exception:
+            except Exception as error:
                 try:
                     with SETUP_LOG.open("a", encoding="utf-8") as log:
                         traceback.print_exc(file=log)
                 except OSError:
                     pass
-                self.messages.put("Не удалось установить зависимости. Подробности в журнале.")
+                self.messages.put(str(error) if isinstance(error, SetupFailure) else
+                                  "Не удалось установить зависимости. Подробности в журнале.")
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -281,7 +349,9 @@ class FirstRun:
 
 def dependencies_ready():
     return (DEPENDENCIES.is_file()
-            and FFMPEG.is_file() and environment_matches_runtime())
+            and FFMPEG.is_file() and environment_matches_runtime()
+            and all((ENVIRONMENT / "Lib" / "site-packages" / name / "__init__.py").is_file()
+                    for name in MODULES))
 
 
 if __name__ == "__main__":
