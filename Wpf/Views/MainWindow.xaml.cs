@@ -8,6 +8,24 @@ public partial class MainWindow : Window
     private readonly MainViewModel model = new();
     private bool closing, done;
 
+    private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    private void ExitWindow(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
+    private void ZoomWindow(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        bool maximized = WindowState == WindowState.Maximized;
+        ZoomButton.Content = maximized ? "\uE923" : "\uE922";
+        string label = maximized ? "Восстановить" : "Развернуть";
+        ZoomButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(ZoomButton, label);
+    }
+
     public MainWindow()
     {
         InitializeComponent();
