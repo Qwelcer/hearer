@@ -7,8 +7,6 @@ import threading
 from datetime import datetime
 from time import monotonic
 
-import webview
-
 from data_paths import PROJECT, RESULTS
 from meeting import Meeting
 
@@ -162,6 +160,7 @@ class DesktopApi:
 
 
 def main():
+    import webview
     parser = argparse.ArgumentParser()
     parser.add_argument("--system-only", action="store_true")
     args = parser.parse_args()

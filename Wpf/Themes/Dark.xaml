@@ -1,0 +1,19 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="Bg" Color="#18191c"/>
+  <SolidColorBrush x:Key="Bar" Color="#191a1d"/>
+  <SolidColorBrush x:Key="Side" Color="#222327"/>
+  <SolidColorBrush x:Key="Panel" Color="#1e1f23"/>
+  <SolidColorBrush x:Key="Line" Color="#33343a"/>
+  <SolidColorBrush x:Key="Ink" Color="#f2f2f4"/>
+  <SolidColorBrush x:Key="Muted" Color="#a7a8b1"/>
+  <SolidColorBrush x:Key="Soft" Color="#303137"/>
+  <SolidColorBrush x:Key="Edge" Color="#44454c"/>
+  <SolidColorBrush x:Key="ButtonBg" Color="#2d2e33"/>
+  <SolidColorBrush x:Key="Selected" Color="#3a253f"/>
+  <SolidColorBrush x:Key="FileBg" Color="#402c2a"/>
+  <SolidColorBrush x:Key="FileInk" Color="#e7b6ab"/>
+  <SolidColorBrush x:Key="Green" Color="#8ed972"/>
+  <SolidColorBrush x:Key="Blue" Color="#1cb4ce"/>
+  <SolidColorBrush x:Key="Orange" Color="#ff967a"/>
+  <SolidColorBrush x:Key="Rose" Color="#e6b3a5"/>
+</ResourceDictionary>
