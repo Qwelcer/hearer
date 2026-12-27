@@ -5,6 +5,7 @@ import queue
 import sys
 import time
 import wave
+from tempfile import TemporaryDirectory
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -123,11 +124,55 @@ def open_track(audio, device, path, stack):
     raise OSError(f"{device['name']}: {last_error}") from last_error
 
 
+class SystemMix:
+    rate = 48000
+
+    def __init__(self, path, stack):
+        self.file = stack.enter_context(path.open("wb"))
+        self.wav = stack.enter_context(wave.open(self.file, "wb"))
+        self.wav.setparams((2, 2, self.rate, 0, "NONE", "not compressed"))
+        self.wav.writeframes(b"")
+        self.frames = 0
+
+    def advance(self, tracks, until):
+        import numpy as np
+
+        limit = round(until * self.rate)
+        with ExitStack() as stack:
+            readers = []
+            for track in tracks:
+                track.file.flush()
+                if track.frames:
+                    readers.append(stack.enter_context(wave.open(track.file.name, "rb")))
+            while self.frames < limit:
+                count = min(self.rate, limit - self.frames)
+                mixed = np.zeros((count, 2))
+                for reader in readers:
+                    positions = np.arange(self.frames, self.frames + count) * (
+                        reader.getframerate() / self.rate)
+                    start = int(positions[0])
+                    if start >= reader.getnframes():
+                        continue
+                    reader.setpos(start)
+                    samples = np.frombuffer(reader.readframes(int(positions[-1]) - start + 2),
+                                            dtype="<i2").reshape(-1, reader.getnchannels())
+                    for channel in range(2):
+                        mixed[:, channel] += np.interp(
+                            positions - start, np.arange(len(samples)),
+                            samples[:, min(channel, samples.shape[1] - 1)], right=0)
+                self.wav.writeframes(mixed.clip(-32768, 32767).astype("<i2").tobytes())
+                self.frames += count
+        self.file.flush()
+
+
 def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared=False,
            warn=None, pause=None):
     if not prepared:
         output.mkdir(parents=True, exist_ok=False)
     with ExitStack() as stack:
+        mixing = any(label.startswith("output-") for label in sources)
+        scratch = Path(stack.enter_context(TemporaryDirectory())) if mixing else output
+        mixer = None
         tracks = {}
         streams = {}
         failures = []
@@ -142,7 +187,8 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
         for label, device in sources.items():
             try:
                 tracks[label], streams[label] = open_track(
-                    audio, device, output / f"{label}.wav", stack
+                    audio, device, (scratch if label.startswith("output-") else output)
+                    / f"{label}.wav", stack
                 )
             except OSError as error:
                 source_failed(label, error)
@@ -161,6 +207,9 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
                     del tracks[label]
             if not streams:
                 raise RuntimeError("Не удалось открыть ни одного аудиоустройства. " + " ".join(failures))
+            system_tracks = [track for label, track in tracks.items() if label.startswith("output-")]
+            if system_tracks:
+                mixer = SystemMix(output / "system.wav", stack)
             print(f"Recording to {output}", flush=True)
             while True:
                 now = time.perf_counter()
@@ -172,7 +221,10 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
                     if publish is not None and now >= next_publish:
                         for track in tracks.values():
                             track.file.flush()
-                        publish(max(0., paused_at - origin - .35))
+                        ready = max(0., paused_at - origin - .35)
+                        if mixer is not None:
+                            mixer.advance(system_tracks, ready)
+                        publish(ready)
                         next_publish = now + .5
                     time.sleep(.02)
                     continue
@@ -199,7 +251,10 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
                 if publish is not None and now >= next_publish:
                     for track in tracks.values():
                         track.file.flush()
-                    publish(max(0., now - origin - .35))
+                    ready = max(0., now - origin - .35)
+                    if mixer is not None:
+                        mixer.advance(system_tracks, ready)
+                    publish(ready)
                     next_publish = now + .5
                 time.sleep(.02)
         except KeyboardInterrupt:
@@ -215,6 +270,8 @@ def record(audio, sources, output, seconds, *, stop=None, publish=None, prepared
             for track in tracks.values():
                 track.drain(origin, end)
                 track.silence(round((end - origin) * track.rate) - track.frames)
+            if mixer is not None:
+                mixer.advance(system_tracks, end - origin)
     summary = {
         "duration_seconds": end - origin,
         "tracks": {
